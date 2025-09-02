@@ -1,0 +1,42 @@
+version: "3.9"
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: bank
+      POSTGRES_PASSWORD: bankpw
+      POSTGRES_DB: bankdb
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bank -d bankdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  accounts:
+    build: ./services/accounts
+    environment:
+      DB__HOST: db
+      DB__PORT: "5432"
+      DB__USER: bank
+      DB__PASSWORD: bankpw
+      DB__NAME: bankdb
+      SERVICE_NAME: accounts
+    depends_on:
+      db:
+        condition: service_healthy
+  payments:
+    build: ./services/payments
+    environment:
+      DB__HOST: db
+      DB__PORT: "5432"
+      DB__USER: bank
+      DB__PASSWORD: bankpw
+      DB__NAME: bankdb
+      SERVICE_NAME: payments
+    depends_on:
+      db:
+        condition: service_healthy
+  gateway:
+    build: ./gateway
+    ports: ["8080:80"]
+    depends_on: [accounts, payments]

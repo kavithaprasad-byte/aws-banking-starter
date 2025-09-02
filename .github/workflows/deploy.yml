@@ -1,0 +1,39 @@
+name: ci-cd
+on:
+  push:
+    branches: [ main ]
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure AWS creds (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_OIDC_ROLE_ARN }}
+          aws-region: us-east-1
+      - name: Log in to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Build, tag, and push images
+        run: |
+          ACC_REPO=$(aws ecr describe-repositories --repository-names banking-app-accounts --query 'repositories[0].repositoryUri' --output text || true)
+          PAY_REPO=$(aws ecr describe-repositories --repository-names banking-app-payments --query 'repositories[0].repositoryUri' --output text || true)
+          docker build -t $ACC_REPO:${{ github.sha }} services/accounts
+          docker build -t $PAY_REPO:${{ github.sha }} services/payments
+          docker push $ACC_REPO:${{ github.sha }}
+          docker push $PAY_REPO:${{ github.sha }}
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: 1.6.6 }
+      - name: Terraform Init/Plan/Apply
+        working-directory: infra/terraform
+        env:
+          TF_VAR_project: banking-app
+        run: |
+          terraform init -input=false
+          terraform plan -input=false -out tfplan
+          terraform apply -auto-approve tfplan
